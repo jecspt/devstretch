@@ -221,7 +221,9 @@ class WorkoutTimer {
     start() {
         if (this.isRunning) return;
         this._clearNagTimer();
-        // Reminder runs independently — do not reset it here.
+        // Set timer and reminder are mutually exclusive — drop any running/paused/
+        // partial productivity countdown so it cannot resume after the set ends.
+        this.reminder.reset();
 
         // Snapshot which set this session belongs to and resolve its exercises
         this.activeSetIndex = this.currentSetIndex;
@@ -232,6 +234,7 @@ class WorkoutTimer {
         this.pauseBtn.style.display = 'flex';
         this.updateNavButtons();
         this._updateSetNavButtons(); // after isRunning=true so SKIP SET enables
+        this._updateReminderButtons(); // lock reminder controls for the set session
         this.requestWakeLock();
 
         let announceText;
@@ -269,12 +272,13 @@ class WorkoutTimer {
         this.setStatus('PAUSED - click RESUME to continue');
         this.updateNavButtons();
         this._updateSetNavButtons();
+        // Mid-set pause still locks reminder — end/skip/reset required to start one.
+        this._updateReminderButtons();
     }
 
     reset() {
         this._clearNagTimer();
         this.reminder.reset();
-        this._updateReminderButtons();
         this.isRunning = false;
         this._awaitingAnnounce = false;
         this._announceToken++;
@@ -297,6 +301,7 @@ class WorkoutTimer {
         this.updateDisplay();
         this.updateNavButtons();
         this._updateSetNavButtons();
+        this._updateReminderButtons();
         this.playSound('reset');
         this.setStatus('System reset. Ready to run.');
         this.speak('Reset. Ready to start.');
@@ -520,11 +525,10 @@ class WorkoutTimer {
         this.releaseWakeLock();
         this.timerDisplay.classList.remove('rest-phase', 'active-phase');
 
-        // A mid-set fired reminder would otherwise stick on the next ready screen
-        if (this.reminder.state === 'fired') {
-            this.reminder.reset();
-            this._updateReminderButtons();
-        }
+        // Always return reminder to idle so Start begins a full interval after the set
+        // (covers natural complete + skip; clears fired/paused/partial countdowns).
+        this._clearNagTimer();
+        this.reminder.reset();
 
         const mins = String(Math.floor(this.totalElapsedTime / 60)).padStart(2, '0');
         const secs = String(this.totalElapsedTime % 60).padStart(2, '0');
@@ -548,6 +552,7 @@ class WorkoutTimer {
             this.speak(`All sets complete! ${setName} done. Excellent work, developer.`);
             this.setStatus(`ALL SETS COMPLETE — ${setName} finished in ${mins}:${secs}`);
             this._updateSetNavButtons();
+            this._updateReminderButtons(); // session over — unlock reminder
         } else {
             // More sets remain — advance to next set and return to ready state
             const nextIndex = this.activeSetIndex + 1;
@@ -569,6 +574,7 @@ class WorkoutTimer {
             this.updateDisplay();
             this.updateNavButtons();
             this._updateSetNavButtons();
+            this._updateReminderButtons(); // back on ready screen — unlock reminder
 
             const nextName = SETS[nextIndex].name;
             if (this.autoStart) {
@@ -831,10 +837,22 @@ class WorkoutTimer {
             : 'Auto-start OFF: start each set and reminder yourself.');
     }
 
+    _isSetSessionActive() {
+        // Lock reminder while a set is running or paused mid-set. Ready + completion are idle.
+        if (this.isRunning) return true;
+        const completion = document.getElementById('completionScreen');
+        if (completion && completion.style.display === 'block') return false;
+        if (this._isReadyScreen()) return false;
+        return this.currentExerciseIndex > 0 || this.currentTime > 0 || this.isResting;
+    }
+
     async _reminderStart() {
+        if (this._isSetSessionActive()) return;
         const mins = parseInt(this.reminderSelect.value);
         this._clearNagTimer(); // always kill any pending nag before starting a fresh cycle
-        if (this.reminder.state === 'paused') {
+        // Only resume an explicit user Pause. Idle/fired (and any leftover after a
+        // set) always start a fresh full interval from the selected minutes.
+        if (this.reminder.state === 'paused' && this.reminder.currentSeconds > 0) {
             this.reminder.resume();
         } else {
             await this.notifications.requestPermission();
@@ -845,12 +863,14 @@ class WorkoutTimer {
     }
 
     _reminderPause() {
+        if (this._isSetSessionActive()) return;
         this.reminder.pause();
         this._updateReminderButtons();
         this.setStatus('Stretch reminder paused.');
     }
 
     _reminderReset() {
+        if (this._isSetSessionActive()) return;
         this._clearNagTimer();
         this.reminder.reset();
         this._updateReminderButtons();
@@ -860,12 +880,14 @@ class WorkoutTimer {
 
     _updateReminderButtons() {
         const s = this.reminder.state;
-        this.remStartBtn.disabled = s === 'running';
+        const setBusy = this._isSetSessionActive();
+        this.remStartBtn.disabled = setBusy || s === 'running';
         this.remStartBtn.textContent = s === 'paused' ? '▶ RESUME' : '▶ START';
-        this.remPauseBtn.disabled = s !== 'running';
-        this.remResetBtn.disabled = s === 'idle';
-        this.remStartBtn.classList.toggle('rem-active', s !== 'running');
-        this.remPauseBtn.classList.toggle('rem-active', s === 'running');
+        this.remPauseBtn.disabled = setBusy || s !== 'running';
+        this.remResetBtn.disabled = setBusy || s === 'idle';
+        if (this.reminderSelect) this.reminderSelect.disabled = setBusy;
+        this.remStartBtn.classList.toggle('rem-active', !setBusy && s !== 'running');
+        this.remPauseBtn.classList.toggle('rem-active', !setBusy && s === 'running');
     }
 
     _onReminderComplete() {
@@ -938,6 +960,10 @@ class WorkoutTimer {
         clearInterval(this.timer);
         this.isRunning = false;
         this._suppressCues = false;
+        // Belt-and-suspenders: wipe reminder before completeSet so leftover
+        // seconds cannot flash/resume if announce or UI races the reset.
+        this._clearNagTimer();
+        this.reminder.reset();
         this.speak('Skipping to set complete.');
         this.completeSet();
     }

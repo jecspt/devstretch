@@ -145,12 +145,16 @@ class ReminderTimer {
 
     reset() {
         this._clearInterval();
+        this.totalSeconds = 0;
         this.currentSeconds = 0;
+        this._deadline = 0;
         this.state = 'idle';
         if (this.onTick) this.onTick(0, 'idle');
     }
 
     _tick() {
+        // Ignore stale callbacks after reset()/pause() cleared the interval.
+        if (this.state !== 'running') return;
         this.currentSeconds = Math.max(0, Math.round((this._deadline - Date.now()) / 1000));
         if (this.currentSeconds <= 0) {
             this.currentSeconds = 0;
