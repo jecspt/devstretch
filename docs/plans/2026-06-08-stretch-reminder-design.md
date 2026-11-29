@@ -1,5 +1,7 @@
 # Stretch Reminder Countdown — Design
 
+**Status:** shipped (historical design). Intervals today are 25/50/60. Reminder controls lock while a set is active; `start` / `skipSet` / `completeSet` / workout `reset` true-reset the reminder to idle.
+
 ## Summary
 
 Add a visible countdown timer to DevStretch that reminds the user to stretch at a chosen interval (20/45/60 min). When the countdown reaches zero it plays an alarm sound and a voice reminder, then stops and waits for manual restart. Starting the full 11-exercise workout cancels the reminder. The main `MM:SS` display is shared between the workout timer and the reminder countdown.

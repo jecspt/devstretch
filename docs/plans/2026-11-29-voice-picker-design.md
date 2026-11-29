@@ -1,7 +1,8 @@
 # Voice Picker + Novelty FX — Design
 
-**Status:** sketch · **Date:** 2026-11-29  
-**Depends on:** existing Web Speech guidance in `WorkoutTimer.speak()` (`script.js`)
+**Status:** shipped (master) · **Date:** 2026-11-29  
+**Depends on:** existing Web Speech guidance in `WorkoutTimer.speak()` (`script.js`)  
+**Follow-ups shipped separately:** TTS cancel→speak defer (~50ms); exercise announce = name + subtitle + description with countdown gated on announce end.
 
 ## Summary
 
@@ -12,11 +13,11 @@ Let users pick which browser-installed voice guides the workout, and optionally 
 - Cloud TTS APIs (Azure, Google Cloud, ElevenLabs, etc.) — no API keys, no backend, no shipped npm.
 - Real celebrity or copyrighted-character likenesses (e.g. Homer Simpson, Stephen Hawking). Presets are FX labels only, not impersonations.
 - Per-utterance custom SSML, voice cloning, or offline model download.
-- Changing cue copy or when announcements fire — only *how* they sound.
+- Changing cue copy or when announcements fire — only *how* they sound. (Later PRs did expand exercise announce copy; that is outside this design's original scope.)
 
-## Current baseline
+## Pre-ship baseline (historical)
 
-`WorkoutTimer` hardcodes a preferred female English voice and a fixed rate:
+Before this feature, `WorkoutTimer` hardcoded a preferred female English voice and a fixed rate:
 
 - On `speechSynthesis.onvoiceschanged`, picks the first of Samantha / Zira / Karen / Google US English (English `lang`).
 - `speak(text)` builds a `SpeechSynthesisUtterance` with `lang = 'en-US'`, `rate = 0.95`, assigns `this.femaleVoice` if found, cancels prior speech, then speaks.
@@ -83,7 +84,7 @@ Replace `this.femaleVoice` with resolved selection state:
 2. `speechSynthesis.cancel()` then new `SpeechSynthesisUtterance(text)`.
 3. Set `lang` from the selected voice’s `lang` when available, else `en-US`.
 4. Apply `voice`, `rate`, and `pitch` from saved voice + preset.
-5. `speechSynthesis.speak(u)`.
+5. `speechSynthesis.speak(u)` — **shipped with a ~50ms defer after `cancel()`** to avoid Chrome/Edge start-of-utterance clipping; rapid cues coalesce on one timer.
 
 Reminder / nag / set-complete paths already go through `speak()` — no separate audio path.
 
@@ -94,19 +95,19 @@ Reminder / nag / set-complete paths already go through `speak()` — no separate
 | `script.js` | Catalog load, persist/sanitize, presets, `speak()` apply, UI handlers |
 | `index.html` | Voice row markup (selects + preview) |
 | `style.css` | Align with `.notif-row` / `.notif-select` spacing |
-| `CLAUDE.md` / `README.md` | Document picker + FX when shipping (can share the docs-refresh task) |
+| `CLAUDE.md` / `README.md` | Document picker + FX (docs-refresh task) |
 
 No `sw.js` / asset-list change unless new static files are added (none required for v1).
 
-## Sequencing (later implementation)
+## Sequencing (done)
 
 1. Load voices + persist + apply in `speak()` (console-settable before UI).
 2. Picker UI + Preview.
 3. Preset select wired to rate/pitch.
 4. README / CLAUDE mention on ship.
 
-## Open questions
+## Closed questions (v1)
 
-- English-only list in v1, or show all installed voices grouped?
-- Should Preview bypass `VOX:OFF`, or require VOX on?
-- Cap list length / search if a device exposes dozens of Microsoft Online voices?
+- English-only list.
+- Preview bypasses `VOX:OFF` (`speak(..., { force: true })`).
+- No list-length cap.
