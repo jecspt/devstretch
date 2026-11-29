@@ -51,6 +51,9 @@ class WorkoutTimer {
         this.nextExAnnounced = false;
         this._nagTimer = null;
         this._speakTimer = null;    // defers speak() after cancel() (Chrome clips same-turn speak)
+        this._speakDone = null;     // resolve waiter when utterance ends / is superseded
+        this._awaitingAnnounce = false; // freeze countdown until exercise announce finishes
+        this._announceToken = 0;    // invalidates superseded announce→timer callbacks
         this._lastTickTs = 0;       // wall-clock anchor so the timer survives background-tab throttling
         this._suppressCues = false; // mute sound/voice while fast-forwarding missed seconds
 
@@ -231,32 +234,35 @@ class WorkoutTimer {
         this._updateSetNavButtons(); // after isRunning=true so SKIP SET enables
         this.requestWakeLock();
 
+        let announceText;
         if (this.currentExerciseIndex === 0 && this.currentTime === 0 && !this.isResting) {
             this.currentTime = this.exercises[0].duration;
             const ex = this.exercises[0];
             const setName = SETS[this.activeSetIndex].name;
-            this.speak(`Starting ${setName}. Exercise 1: ${ex.name}.`);
+            announceText = `Starting ${setName}. ${this._exerciseAnnounceText(ex, 0)}`;
             this.setStatus(`Running Set ${SETS[this.activeSetIndex].number}: ${ex.name}`);
         } else {
             const ex = this.exercises[this.currentExerciseIndex];
-            this.speak(`Resuming. ${this.currentTime} seconds remaining.`);
+            announceText = `Resuming. ${this._exerciseAnnounceText(ex, this.currentExerciseIndex)} ${this.currentTime} seconds remaining.`;
             this.setStatus(`Resumed: ${ex.name}`);
         }
 
         this.updateDisplay();
-        if (this.timer) clearInterval(this.timer);
-        this._lastTickTs = Date.now();
-        this.timer = setInterval(() => this.tick(), 1000);
         this.playSound('start');
+        // Countdown starts only after the full exercise announce finishes.
+        this._startExerciseTimerAfterAnnounce(announceText);
     }
 
     pause() {
         if (!this.isRunning) return;
         this.isRunning = false;
+        this._awaitingAnnounce = false;
+        this._announceToken++; // drop any in-flight announce→timer callback
         this.startBtn.style.display = 'flex';
         this.pauseBtn.style.display = 'none';
         this.startBtn.innerHTML = '<span class="btn-icon">▶</span><span>RESUME</span>';
         clearInterval(this.timer);
+        this.timer = null;
         this.releaseWakeLock();
         this.playSound('pause');
         this.speak('Paused.');
@@ -270,6 +276,8 @@ class WorkoutTimer {
         this.reminder.reset();
         this._updateReminderButtons();
         this.isRunning = false;
+        this._awaitingAnnounce = false;
+        this._announceToken++;
         this.isResting = false;
         this.currentExerciseIndex = 0;
         this.currentTime = 0;
@@ -279,6 +287,7 @@ class WorkoutTimer {
         this.pauseBtn.style.display = 'none';
         this.startBtn.innerHTML = '<span class="btn-icon">▶</span><span>START SET</span>';
         clearInterval(this.timer);
+        this.timer = null;
         this.releaseWakeLock();
         this.resetFlags();
         this.exerciseInfo.style.display = 'block';
@@ -319,12 +328,16 @@ class WorkoutTimer {
             this.isRunning = true;
             this.startBtn.style.display = 'none';
             this.pauseBtn.style.display = 'flex';
-            this._lastTickTs = Date.now();
-            this.timer = setInterval(() => this.tick(), 1000);
         }
         const ex = this.exercises[index];
-        this.speak(`Exercise ${this.currentExerciseIndex + 1}: ${ex.name}.`);
         this.setStatus(`Jumped to: ${ex.name}`);
+        if (wasRunning) {
+            this._startExerciseTimerAfterAnnounce(
+                this._exerciseAnnounceText(ex, this.currentExerciseIndex)
+            );
+        } else {
+            this.speak(this._exerciseAnnounceText(ex, this.currentExerciseIndex));
+        }
     }
 
     _isReadyScreen() {
@@ -332,6 +345,12 @@ class WorkoutTimer {
     }
 
     tick() {
+        // Hold the workout clock while a full exercise announce is still speaking,
+        // so halfway / 10s / prepare cues cannot fire mid-dictation.
+        if (this._awaitingAnnounce) {
+            this._lastTickTs = Date.now();
+            return;
+        }
         // Browsers throttle background-tab intervals to ~1/min (or suspend them entirely),
         // so count elapsed wall-clock seconds instead of trusting one call per second.
         const steps = Math.floor((Date.now() - this._lastTickTs) / 1000);
@@ -365,8 +384,10 @@ class WorkoutTimer {
                 this.resetFlags();
                 const ex = this.exercises[this.currentExerciseIndex];
                 this.playSound('start');
-                this.speak(`Exercise ${this.currentExerciseIndex + 1}: ${ex.name}.`);
                 this.setStatus(`Running: ${ex.name}`);
+                this._startExerciseTimerAfterAnnounce(
+                    this._exerciseAnnounceText(ex, this.currentExerciseIndex)
+                );
             }
         } else {
             const ex = this.exercises[this.currentExerciseIndex];
@@ -574,24 +595,80 @@ class WorkoutTimer {
         } catch (e) {}
     }
 
+    // Spoken intro for an exercise: name + subtitle + full description (natural prose).
+    _exerciseAnnounceText(ex, index) {
+        const parts = [`Exercise ${index + 1}: ${ex.name}`];
+        if (ex.subtitle) parts.push(ex.subtitle);
+        if (ex.description) parts.push(String(ex.description).trim());
+        return parts
+            .map(p => String(p).replace(/\s+/g, ' ').trim().replace(/[.]+$/, ''))
+            .filter(Boolean)
+            .join('. ') + '.';
+    }
+
+    // Freeze / delay the workout interval until the exercise announce utterance ends.
+    _startExerciseTimerAfterAnnounce(text) {
+        this._awaitingAnnounce = true;
+        const token = ++this._announceToken;
+        if (this.timer) {
+            clearInterval(this.timer);
+            this.timer = null;
+        }
+        return this.speak(text).then(() => {
+            if (token !== this._announceToken) return; // superseded by pause/reset/another announce
+            this._awaitingAnnounce = false;
+            if (!this.isRunning) return;
+            this._lastTickTs = Date.now();
+            this.timer = setInterval(() => this.tick(), 1000);
+        });
+    }
+
+    _finishSpeakWait() {
+        if (this._speakTimer) {
+            clearTimeout(this._speakTimer);
+            this._speakTimer = null;
+        }
+        const done = this._speakDone;
+        this._speakDone = null;
+        if (done) done();
+    }
+
     speak(text, { force = false } = {}) {
-        if ((!this.voiceEnabled && !force) || this._suppressCues) return;
-        if (!window.speechSynthesis) return;
+        if ((!this.voiceEnabled && !force) || this._suppressCues) {
+            return Promise.resolve();
+        }
+        if (!window.speechSynthesis) return Promise.resolve();
+
         // Chrome/Edge often clip the start of an utterance when speak() runs in the
         // same turn as cancel(). Coalesce rapid cues so only the latest text speaks.
-        if (this._speakTimer) clearTimeout(this._speakTimer);
+        this._finishSpeakWait(); // resolve any superseded waiter (incl. pending 50ms defer)
         window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(text);
-        const voice = this.selectedVoice;
-        const preset = VOICE_PRESETS[this.presetId] || VOICE_PRESETS.default;
-        u.lang = (voice && voice.lang) ? voice.lang : 'en-US';
-        u.rate = preset.rate;
-        u.pitch = preset.pitch;
-        if (voice) u.voice = voice;
-        this._speakTimer = setTimeout(() => {
-            this._speakTimer = null;
-            window.speechSynthesis.speak(u);
-        }, 50);
+
+        return new Promise((resolve) => {
+            const u = new SpeechSynthesisUtterance(text);
+            const voice = this.selectedVoice;
+            const preset = VOICE_PRESETS[this.presetId] || VOICE_PRESETS.default;
+            u.lang = (voice && voice.lang) ? voice.lang : 'en-US';
+            u.rate = preset.rate;
+            u.pitch = preset.pitch;
+            if (voice) u.voice = voice;
+
+            let settled = false;
+            const finish = () => {
+                if (settled) return;
+                settled = true;
+                if (this._speakDone === finish) this._speakDone = null;
+                resolve();
+            };
+            this._speakDone = finish;
+            u.onend = finish;
+            u.onerror = finish; // cancel() / interrupt also lands here
+
+            this._speakTimer = setTimeout(() => {
+                this._speakTimer = null;
+                window.speechSynthesis.speak(u);
+            }, 50);
+        });
     }
 
     previewVoice() {
@@ -740,10 +817,7 @@ class WorkoutTimer {
         if (this.voiceEnabled) {
             this.speak('Voice guidance enabled.');
         } else {
-            if (this._speakTimer) {
-                clearTimeout(this._speakTimer);
-                this._speakTimer = null;
-            }
+            this._finishSpeakWait();
             window.speechSynthesis.cancel();
         }
     }
