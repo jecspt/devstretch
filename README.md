@@ -2,15 +2,15 @@
 
 **[🚀 Live App](https://devstretchplus.vercel.app)**
 
-A PWA for developers who forget they have a body. 13 dev-themed exercises organized into 3 progressive Sets (5–10 min each), with automatic timers, voice guidance, and a stretch reminder that auto-advances the next set when it fires.
+A PWA for developers who forget they have a body. Dev-themed exercises organized into 6 progressive Sets (5–10 min each), with automatic timers, voice guidance, and a stretch reminder that can auto-start the next set when it fires.
 
 ---
 
 ## Features
 
 - **Stretch reminder countdown** — set a 25/50/60 min timer; alarm + voice fires when time is up, then queues the next set. Start, pause, and reset independently
-- **3 progressive Sets** — *Building* (light warm-up), *Committing* (moderate), *Pushing* (demanding). Cycle with `◀ ▶` or start on demand
-- **13 dev-themed exercises** — `git commit --water`, `Lint Your Posture`, `Full Stack Reach`, and more
+- **6 progressive Sets** — *Building*, *Committing*, *Introspection*, *Pushing*, *Lifting*, *Stabilizing*. Cycle with `◀ ▶` or start on demand
+- **Dev-themed exercises** — `git remove pee && git add water`, `Lint Your Posture`, `Full Stack Reach`, and more
 - **Voice guidance** — announces each exercise, halfway points, and transitions (toggleable)
 - **Sound effects** — beeps, completion sounds (toggleable)
 - **CLI progress bar** — `[████████░░░░░░░░] 50%`

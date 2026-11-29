@@ -1,5 +1,5 @@
 // auto-bumped by .githooks/pre-commit — must change bytes so the browser detects SW updates
-const APP_VERSION = '1.1.17';
+const APP_VERSION = '1.1.18';
 const CACHE_NAME = `devstretch-plus-v${APP_VERSION}`;
 const ASSETS = [
     '/',
@@ -11,9 +11,15 @@ const ASSETS = [
     '/script.js',
     '/pwa.js',
     '/manifest.json',
+    '/icons/favicon.ico',
+    '/icons/apple-touch-icon.png',
+    '/icons/icon-72x72.png',
+    '/icons/icon-96x96.png',
+    '/icons/icon-192x192.png',
+    '/icons/icon-512x512.png',
     '/sounds/Alarm03.wav',
     '/sounds/beep-01a.wav',
-    '/sounds/beep-07a.wav',    
+    '/sounds/beep-07a.wav',
     '/sounds/pause.wav',
     '/sounds/complete.wav',
     '/sounds/long-bell.wav'
