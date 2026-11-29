@@ -1,5 +1,5 @@
-// auto-bumped by .githooks/pre-commit — must change bytes so the browser detects SW updates
-const APP_VERSION = '1.1.18';
+// auto-bumped with version.js (pre-commit + bump-version.yml) — bytes must change for SW updates
+const APP_VERSION = '1.1.19';
 const CACHE_NAME = `devstretch-plus-v${APP_VERSION}`;
 const ASSETS = [
     '/',

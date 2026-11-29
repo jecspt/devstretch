@@ -1,0 +1,78 @@
+# Auto-bump APP_VERSION patch in version.js + sw.js on every push to master
+# that did not already change version.js (mirrors .githooks/pre-commit).
+#
+# Loop prevention:
+# - Pushes made with the default GITHUB_TOKEN do not re-trigger workflows.
+# - Skip when the head commit message contains [version-bump].
+# - Skip when version.js is already in the push diff (manual / PR bump).
+# Vercel Git deploys are unaffected by Actions skip markers — the bump commit
+# still updates production so clients pick up the new service worker.
+name: Bump APP_VERSION
+
+on:
+  push:
+    branches: [master]
+
+permissions:
+  contents: write
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    if: ${{ !contains(github.event.head_commit.message || '', '[version-bump]') }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Need enough history to diff the push range.
+          fetch-depth: 0
+
+      - name: Check whether version.js already changed
+        id: check
+        run: |
+          set -euo pipefail
+          BEFORE="${{ github.event.before }}"
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+            CHANGED=$(git diff-tree --no-commit-id --name-only -r "$GITHUB_SHA")
+          else
+            CHANGED=$(git diff --name-only "$BEFORE" "$GITHUB_SHA")
+          fi
+          echo "Files changed in this push:"
+          printf '%s\n' "$CHANGED"
+          if printf '%s\n' "$CHANGED" | grep -qx 'version.js'; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "version.js already changed — skipping auto-bump"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Bump patch and push
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          set -euo pipefail
+          current=$(sed -n "s/^const APP_VERSION = '\(.*\)';.*/\1/p" version.js)
+          if [ -z "$current" ]; then
+            echo "Could not read APP_VERSION from version.js" >&2
+            exit 1
+          fi
+          major=${current%%.*}
+          rest=${current#*.}
+          minor=${rest%%.*}
+          patch=${rest#*.}
+          new="$major.$minor.$((patch + 1))"
+
+          sed -i "s/const APP_VERSION = '$current';/const APP_VERSION = '$new';/" version.js
+          sed -i "s/const APP_VERSION = '$current';/const APP_VERSION = '$new';/" sw.js
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add version.js sw.js
+          if git diff --cached --quiet; then
+            echo "No version changes to commit"
+            exit 0
+          fi
+          # [version-bump] skips this workflow on the follow-up push (belt + suspenders
+          # with GITHUB_TOKEN). Do not use [skip ci] — keeps other checks flexible;
+          # Vercel still deploys from the Git push either way.
+          git commit -m "chore: bump APP_VERSION to ${new} [version-bump]"
+          git push
+          echo "APP_VERSION bumped $current -> $new"
