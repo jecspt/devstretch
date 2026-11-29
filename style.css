@@ -220,6 +220,23 @@ body {
     background: var(--bg-surface);
 }
 
+.voice-row .voice-select {
+    width: auto;
+    min-width: 140px;
+    max-width: 220px;
+    flex: 1;
+}
+
+.voice-row .preset-select {
+    width: auto;
+    min-width: 88px;
+}
+
+.voice-row #voicePreviewBtn {
+    flex: 0 0 auto;
+    min-width: 88px;
+}
+
 .rem-controls {
     display: flex;
     gap: 4px;

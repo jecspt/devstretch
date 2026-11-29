@@ -11,7 +11,7 @@ A PWA for developers who forget they have a body. Dev-themed exercises organized
 - **Stretch reminder countdown** — set a 25/50/60 min timer; alarm + voice fires when time is up, then queues the next set. Start, pause, and reset independently
 - **6 progressive Sets** — *Building*, *Committing*, *Introspection*, *Pushing*, *Lifting*, *Stabilizing*. Cycle with `◀ ▶` or start on demand
 - **Dev-themed exercises** — `git remove pee && git add water`, `Lint Your Posture`, `Full Stack Reach`, and more
-- **Voice guidance** — announces each exercise, halfway points, and transitions (toggleable)
+- **Voice guidance** — announces each exercise, halfway points, and transitions (toggleable). Pick any English browser voice (Microsoft/Google neural voices surface first when installed) and apply FX presets (Default / Robotic / Cartoon / Deep / Bright); choice persists in `localStorage`
 - **Sound effects** — beeps, completion sounds (toggleable)
 - **CLI progress bar** — `[████████░░░░░░░░] 50%`
 - **Boot sequence** — because every good dev tool needs a startup screen
