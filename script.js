@@ -523,10 +523,10 @@ class WorkoutTimer {
         this.releaseWakeLock();
         this.timerDisplay.classList.remove('rest-phase', 'active-phase');
 
-        // A mid-set fired reminder would otherwise stick on the next ready screen
-        if (this.reminder.state === 'fired') {
-            this.reminder.reset();
-        }
+        // Always return reminder to idle so Start begins a full interval after the set
+        // (covers natural complete + skip; clears fired/paused/partial countdowns).
+        this._clearNagTimer();
+        this.reminder.reset();
 
         const mins = String(Math.floor(this.totalElapsedTime / 60)).padStart(2, '0');
         const secs = String(this.totalElapsedTime % 60).padStart(2, '0');
