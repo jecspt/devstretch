@@ -1,5 +1,7 @@
 # Stretch Reminder Countdown Implementation Plan
 
+**Status:** shipped (historical plan). See also reminder lock + true-reset behavior documented in `CLAUDE.md` / README.
+
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 
 **Goal:** Add a visible countdown timer that fires an alarm + voice reminder at a chosen interval, using the existing main `MM:SS` display when no workout is running.

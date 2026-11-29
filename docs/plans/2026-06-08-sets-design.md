@@ -1,10 +1,12 @@
 # Sets — Design
 
+**Status:** shipped (historical design). Live set/exercise data is in **`exercises.json`** (not `exercises.js` as written below). Current set names/sequences: see README.
+
 ## Summary
 
 Add a "Sets" concept: curated groups of exercises (~5 min each) that play sequentially when the stretch reminder fires. Sets replace the existing full 11-exercise workout mode. The user can manually cycle sets with on-screen `◀ ▶` buttons, and can also start a set on demand with `▶ START SET`.
 
-## Data Structure (`exercises.js`)
+## Data Structure (`exercises.js` → now `exercises.json`)
 
 Add a global `SETS` array alongside `EXERCISES`:
 
