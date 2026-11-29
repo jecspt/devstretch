@@ -50,6 +50,7 @@ class WorkoutTimer {
         this.lastTenAnnounced = false;
         this.nextExAnnounced = false;
         this._nagTimer = null;
+        this._speakTimer = null;    // defers speak() after cancel() (Chrome clips same-turn speak)
         this._lastTickTs = 0;       // wall-clock anchor so the timer survives background-tab throttling
         this._suppressCues = false; // mute sound/voice while fast-forwarding missed seconds
 
@@ -576,6 +577,9 @@ class WorkoutTimer {
     speak(text, { force = false } = {}) {
         if ((!this.voiceEnabled && !force) || this._suppressCues) return;
         if (!window.speechSynthesis) return;
+        // Chrome/Edge often clip the start of an utterance when speak() runs in the
+        // same turn as cancel(). Coalesce rapid cues so only the latest text speaks.
+        if (this._speakTimer) clearTimeout(this._speakTimer);
         window.speechSynthesis.cancel();
         const u = new SpeechSynthesisUtterance(text);
         const voice = this.selectedVoice;
@@ -584,7 +588,10 @@ class WorkoutTimer {
         u.rate = preset.rate;
         u.pitch = preset.pitch;
         if (voice) u.voice = voice;
-        window.speechSynthesis.speak(u);
+        this._speakTimer = setTimeout(() => {
+            this._speakTimer = null;
+            window.speechSynthesis.speak(u);
+        }, 50);
     }
 
     previewVoice() {
@@ -733,6 +740,10 @@ class WorkoutTimer {
         if (this.voiceEnabled) {
             this.speak('Voice guidance enabled.');
         } else {
+            if (this._speakTimer) {
+                clearTimeout(this._speakTimer);
+                this._speakTimer = null;
+            }
             window.speechSynthesis.cancel();
         }
     }
