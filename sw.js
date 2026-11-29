@@ -1,5 +1,5 @@
 // auto-bumped with version.js (pre-commit + bump-version.yml) — bytes must change for SW updates
-const APP_VERSION = '1.1.21';
+const APP_VERSION = '1.1.22';
 const CACHE_NAME = `devstretch-plus-v${APP_VERSION}`;
 const ASSETS = [
     '/',

@@ -3,4 +3,4 @@
 // sw.js has its own copy (auto-bumped in sync) so its bytes change and the browser
 // detects service worker updates. Auto-bumped by .githooks/pre-commit (local master
 // commits) and .github/workflows/bump-version.yml (pushes/merges to master).
-const APP_VERSION = '1.1.21';
+const APP_VERSION = '1.1.22';
