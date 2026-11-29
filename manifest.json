@@ -1,7 +1,7 @@
 {
     "name": "DevStretch Plus - Antiburnout Protocol",
     "short_name": "DevStretch+",
-    "description": "11 dev-themed exercises with automatic timers, voice guidance, and stand-up reminders. Your body filed a bug report.",
+    "description": "Progressive stretch sets with automatic timers, voice guidance, and stand-up reminders. Your body filed a bug report.",
     "start_url": "/",
     "display": "standalone",
     "background_color": "#080808",

@@ -48,6 +48,7 @@ class WorkoutTimer {
             if (document.visibilityState !== 'visible') return;
             if (this.isRunning) {
                 this.tick(); // catch up immediately instead of waiting for the next interval
+                this.requestWakeLock(); // browsers release the lock when the tab is hidden
             } else if (this.reminder.state === 'running') {
                 this.reminder.sync();
             }
@@ -163,16 +164,30 @@ class WorkoutTimer {
 
     async requestWakeLock() {
         try {
-            if ('wakeLock' in navigator) {
-                this.wakeLock = await navigator.wakeLock.request('screen');
-                this.setStatus('SYSTEM: Screen Wake Lock active');
-                this.wakeLock.addEventListener('release', () => {
-                    console.log('Wake Lock was released');
-                });
+            if (!('wakeLock' in navigator)) return;
+            // Drop any prior lock before requesting a new one (avoids leaks across resume)
+            if (this.wakeLock) {
+                try { await this.wakeLock.release(); } catch (_) {}
+                this.wakeLock = null;
             }
+            this.wakeLock = await navigator.wakeLock.request('screen');
+            this.wakeLock.addEventListener('release', () => {
+                console.log('Wake Lock was released');
+            });
+            // Intentionally do not setStatus — workout status must stay visible
         } catch (err) {
-            this.setStatus(`WAKE LOCK ERROR: ${err.name}`);
+            console.warn(`DevStretch Plus: Wake Lock error: ${err.name}`);
         }
+    }
+
+    async releaseWakeLock() {
+        if (!this.wakeLock) return;
+        try {
+            await this.wakeLock.release();
+        } catch (_) {
+            // already released by the browser
+        }
+        this.wakeLock = null;
     }
 
     start() {
@@ -217,6 +232,7 @@ class WorkoutTimer {
         this.pauseBtn.style.display = 'none';
         this.startBtn.innerHTML = '<span class="btn-icon">▶</span><span>RESUME</span>';
         clearInterval(this.timer);
+        this.releaseWakeLock();
         this.playSound('pause');
         this.speak('Paused.');
         this.setStatus('PAUSED - click RESUME to continue');
@@ -238,6 +254,7 @@ class WorkoutTimer {
         this.pauseBtn.style.display = 'none';
         this.startBtn.innerHTML = '<span class="btn-icon">▶</span><span>START SET</span>';
         clearInterval(this.timer);
+        this.releaseWakeLock();
         this.resetFlags();
         this.exerciseInfo.style.display = 'block';
         this.controls.style.display = 'flex';
@@ -259,6 +276,8 @@ class WorkoutTimer {
 
     skipTo(index) {
         if (index < 0 || index >= this.exercises.length) return;
+        // Block exercise nav on the ready screen — PREV/NEXT are for mid-session only
+        if (this._isReadyScreen()) return;
         const wasRunning = this.isRunning;
         if (wasRunning) { clearInterval(this.timer); this.isRunning = false; }
 
@@ -269,6 +288,7 @@ class WorkoutTimer {
         this.resetFlags();
         this.updateDisplay();
         this.updateNavButtons();
+        this._updateSetNavButtons();
 
         if (wasRunning) {
             this.isRunning = true;
@@ -278,8 +298,12 @@ class WorkoutTimer {
             this.timer = setInterval(() => this.tick(), 1000);
         }
         const ex = this.exercises[index];
-        this.speak(`Exercise ${ex.number}: ${ex.name}.`);
+        this.speak(`Exercise ${this.currentExerciseIndex + 1}: ${ex.name}.`);
         this.setStatus(`Jumped to: ${ex.name}`);
+    }
+
+    _isReadyScreen() {
+        return !this.isRunning && this.currentExerciseIndex === 0 && this.currentTime === 0 && !this.isResting;
     }
 
     tick() {
@@ -316,7 +340,7 @@ class WorkoutTimer {
                 this.resetFlags();
                 const ex = this.exercises[this.currentExerciseIndex];
                 this.playSound('start');
-                this.speak(`Exercise ${ex.number}: ${ex.name}.`);
+                this.speak(`Exercise ${this.currentExerciseIndex + 1}: ${ex.name}.`);
                 this.setStatus(`Running: ${ex.name}`);
             }
         } else {
@@ -420,7 +444,8 @@ class WorkoutTimer {
             this.timerDisplay.classList.remove('rest-phase');
             this.timerDisplay.classList.add('active-phase');
             const ex = this.exercises[this.currentExerciseIndex];
-            if (this.timerLabel) this.timerLabel.textContent = `// exercise ${ex.number} of ${this.exercises.length} running...`;
+            const pos = this.currentExerciseIndex + 1;
+            if (this.timerLabel) this.timerLabel.textContent = `// exercise ${pos} of ${this.exercises.length} running...`;
             this.sectionBadge.textContent = ex.section;
             this.exerciseEmoji.textContent = ex.emoji;
             this.exerciseName.textContent = ex.name;
@@ -429,20 +454,31 @@ class WorkoutTimer {
 
             const pct = Math.round(((ex.duration - this.currentTime) / ex.duration) * 100);
             this.progressText.textContent = this.buildProgressBar(pct);
-            this.statCurrent.textContent = String(ex.number).padStart(2, '0');
+            // Show position within the set (1..N), not the catalog exercise number
+            this.statCurrent.textContent = String(pos).padStart(2, '0');
         }
     }
 
     updateNavButtons() {
-        this.prevBtn.disabled = this.currentExerciseIndex === 0;
-        this.nextBtn.disabled = this.currentExerciseIndex === this.exercises.length - 1;
+        // On the ready screen, PREV/NEXT must stay disabled so users can't
+        // pre-jump into a set and then hit START → "Resuming" mid-set.
+        const atReady = this._isReadyScreen();
+        this.prevBtn.disabled = atReady || this.currentExerciseIndex === 0;
+        this.nextBtn.disabled = atReady || this.currentExerciseIndex === this.exercises.length - 1;
     }
 
     completeSet() {
         this._suppressCues = false; // completion cues always play, even during catch-up
         clearInterval(this.timer);
         this.isRunning = false;
+        this.releaseWakeLock();
         this.timerDisplay.classList.remove('rest-phase', 'active-phase');
+
+        // A mid-set fired reminder would otherwise stick on the next ready screen
+        if (this.reminder.state === 'fired') {
+            this.reminder.reset();
+            this._updateReminderButtons();
+        }
 
         const mins = String(Math.floor(this.totalElapsedTime / 60)).padStart(2, '0');
         const secs = String(this.totalElapsedTime % 60).padStart(2, '0');
@@ -502,7 +538,15 @@ class WorkoutTimer {
 
     playSound(type) {
         if (!this.soundEnabled || this._suppressCues) return;
-        try { this.sounds[type]?.play(); } catch (e) {}
+        const sound = this.sounds[type];
+        if (!sound) return;
+        try {
+            sound.currentTime = 0; // restart so overlapping cues (3-2-1 beeps) actually play
+            const playPromise = sound.play();
+            if (playPromise && typeof playPromise.catch === 'function') {
+                playPromise.catch(() => {}); // ignore AbortError / autoplay blocks
+            }
+        } catch (e) {}
     }
 
     speak(text) {
@@ -703,7 +747,19 @@ document.addEventListener('DOMContentLoaded', () => {
         .then(data => {
             EXERCISES = data.exercises;
             SETS = data.sets;
+
+            const subtitle = document.querySelector('.app-subtitle');
+            if (subtitle) {
+                subtitle.textContent = `// antiburnout protocol — ${SETS.length} progressive sets`;
+            }
+
             window.workoutTimer = new WorkoutTimer();
+
+            // Manifest shortcut: /?action=start
+            const params = new URLSearchParams(window.location.search);
+            if (params.get('action') === 'start') {
+                window.workoutTimer.start();
+            }
         })
         .catch(err => {
             console.error('Failed to load exercises.json:', err);
