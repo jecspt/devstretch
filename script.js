@@ -2,6 +2,16 @@
 let EXERCISES = [];
 let SETS = [];
 
+const VOICE_STORAGE_KEY = 'devstretch.voice';
+const VOICE_PRESETS = {
+    default: { rate: 0.95, pitch: 1.0 },
+    robotic: { rate: 0.7,  pitch: 0.5 },
+    cartoon: { rate: 1.15, pitch: 1.6 },
+    deep:    { rate: 0.9,  pitch: 0.6 },
+    bright:  { rate: 1.0,  pitch: 1.35 }
+};
+const DEFAULT_VOICE_NAMES = ['Samantha', 'Zira', 'Karen', 'Google US English'];
+
 class WorkoutTimer {
     constructor() {
         this.currentSetIndex = 0;
@@ -25,17 +35,16 @@ class WorkoutTimer {
         this.voiceEnabled = true;
         this.autoStart = false; // when true, sets and the reminder chain hands-free
 
-        this.femaleVoice = null;
-        window.speechSynthesis.onvoiceschanged = () => {
-            const voices = window.speechSynthesis.getVoices();
-            this.femaleVoice = voices.find(v =>
-                v.lang.startsWith('en') &&
-                (v.name.includes('Samantha') ||
-                 v.name.includes('Zira') ||
-                 v.name.includes('Karen') ||
-                 v.name.includes('Google US English'))
-            ) || null;
-        };
+        this.selectedVoice = null;
+        this.selectedVoiceURI = null;
+        this.presetId = 'default';
+        this._englishVoices = [];
+        this._loadVoicePrefs();
+        if (window.speechSynthesis) {
+            // Voices often arrive asynchronously; refresh on both immediate + change.
+            this._refreshVoices();
+            window.speechSynthesis.addEventListener('voiceschanged', () => this._refreshVoices());
+        }
 
         this.halfwayAnnounced = false;
         this.lastTenAnnounced = false;
@@ -102,6 +111,9 @@ class WorkoutTimer {
         this.remStartBtn = document.getElementById('remStartBtn');
         this.remPauseBtn = document.getElementById('remPauseBtn');
         this.remResetBtn = document.getElementById('remResetBtn');
+        this.voiceSelect = document.getElementById('voiceSelect');
+        this.presetSelect = document.getElementById('presetSelect');
+        this.voicePreviewBtn = document.getElementById('voicePreviewBtn');
         this.controls = document.querySelector('.controls');
         this.exerciseInfo = document.getElementById('exerciseInfo');
         this.statusLine = document.getElementById('statusLine');
@@ -110,6 +122,9 @@ class WorkoutTimer {
         this.skipSetBtn  = document.getElementById('skipSetBtn');
         this.setLabel    = document.getElementById('setLabel');
         this.setName     = document.getElementById('setName');
+
+        if (this.presetSelect) this.presetSelect.value = this.presetId;
+        this._populateVoiceSelect();
 
         const totalWorkoutTime = this.exercises.reduce((acc, ex) => acc + ex.duration, 0) + (this.exercises.length - 1) * this.restTime;
         this.statTotal.textContent = this.exercises.length;
@@ -131,6 +146,15 @@ class WorkoutTimer {
         this.setPrevBtn.addEventListener('click', () => this._prevSet());
         this.setNextBtn.addEventListener('click', () => this._nextSet());
         this.skipSetBtn.addEventListener('click', () => this.skipSet());
+        if (this.voiceSelect) {
+            this.voiceSelect.addEventListener('change', () => this._onVoiceSelectChange());
+        }
+        if (this.presetSelect) {
+            this.presetSelect.addEventListener('change', () => this._onPresetSelectChange());
+        }
+        if (this.voicePreviewBtn) {
+            this.voicePreviewBtn.addEventListener('click', () => this.previewVoice());
+        }
     }
 
     runBootSequence() {
@@ -549,14 +573,151 @@ class WorkoutTimer {
         } catch (e) {}
     }
 
-    speak(text) {
-        if (!this.voiceEnabled || this._suppressCues) return;
+    speak(text, { force = false } = {}) {
+        if ((!this.voiceEnabled && !force) || this._suppressCues) return;
+        if (!window.speechSynthesis) return;
         window.speechSynthesis.cancel();
         const u = new SpeechSynthesisUtterance(text);
-        u.lang = 'en-US';
-        u.rate = 0.95;
-        if (this.femaleVoice) u.voice = this.femaleVoice;
+        const voice = this.selectedVoice;
+        const preset = VOICE_PRESETS[this.presetId] || VOICE_PRESETS.default;
+        u.lang = (voice && voice.lang) ? voice.lang : 'en-US';
+        u.rate = preset.rate;
+        u.pitch = preset.pitch;
+        if (voice) u.voice = voice;
         window.speechSynthesis.speak(u);
+    }
+
+    previewVoice() {
+        // Preview speaks once even when VOX:OFF; leave the toggle unchanged.
+        this.speak('Voice preview.', { force: true });
+    }
+
+    _loadVoicePrefs() {
+        this.selectedVoiceURI = null;
+        this.presetId = 'default';
+        try {
+            const raw = localStorage.getItem(VOICE_STORAGE_KEY);
+            if (!raw) return;
+            const data = JSON.parse(raw);
+            if (!data || data.v !== 1) return;
+            if (typeof data.voiceURI === 'string' && data.voiceURI) {
+                this.selectedVoiceURI = data.voiceURI;
+            }
+            if (typeof data.presetId === 'string' && VOICE_PRESETS[data.presetId]) {
+                this.presetId = data.presetId;
+            }
+        } catch (e) {
+            // Corrupt JSON / private mode — keep catalog defaults for the session.
+        }
+    }
+
+    _saveVoicePrefs() {
+        try {
+            localStorage.setItem(VOICE_STORAGE_KEY, JSON.stringify({
+                v: 1,
+                voiceURI: this.selectedVoiceURI || null,
+                presetId: this.presetId
+            }));
+        } catch (e) {
+            // Quota / private mode — keep in-memory selection for the session.
+        }
+    }
+
+    _isPreferredVendor(voice) {
+        const hay = `${voice.name} ${voice.voiceURI || ''}`;
+        return /Microsoft|Google/i.test(hay);
+    }
+
+    _sortEnglishVoices(voices) {
+        return voices.slice().sort((a, b) => {
+            const aPref = this._isPreferredVendor(a) ? 0 : 1;
+            const bPref = this._isPreferredVendor(b) ? 0 : 1;
+            if (aPref !== bPref) return aPref - bPref;
+            return a.name.localeCompare(b.name);
+        });
+    }
+
+    _pickDefaultVoice(englishVoices) {
+        for (const name of DEFAULT_VOICE_NAMES) {
+            const match = englishVoices.find(v => v.name.includes(name));
+            if (match) return match;
+        }
+        return englishVoices[0] || null;
+    }
+
+    _refreshVoices() {
+        if (!window.speechSynthesis) return;
+        const all = window.speechSynthesis.getVoices() || [];
+        this._englishVoices = this._sortEnglishVoices(
+            all.filter(v => (v.lang || '').toLowerCase().startsWith('en'))
+        );
+
+        let resolved = null;
+        if (this.selectedVoiceURI) {
+            resolved = this._englishVoices.find(v => v.voiceURI === this.selectedVoiceURI)
+                || all.find(v => v.voiceURI === this.selectedVoiceURI)
+                || null;
+        }
+        if (!resolved) {
+            // Saved URI missing from this browser — fall back without rewriting storage
+            // until the user explicitly picks a voice again.
+            resolved = this._pickDefaultVoice(this._englishVoices);
+        }
+        this.selectedVoice = resolved;
+        if (resolved && !this.selectedVoiceURI) {
+            this.selectedVoiceURI = resolved.voiceURI;
+        }
+        this._populateVoiceSelect();
+    }
+
+    _populateVoiceSelect() {
+        if (!this.voiceSelect) return;
+        const voices = this._englishVoices;
+        const previous = this.voiceSelect.value;
+        this.voiceSelect.innerHTML = '';
+
+        if (!voices.length) {
+            const opt = document.createElement('option');
+            opt.value = '';
+            opt.textContent = 'Browser default';
+            this.voiceSelect.appendChild(opt);
+            this.voiceSelect.disabled = true;
+            return;
+        }
+
+        this.voiceSelect.disabled = false;
+        for (const voice of voices) {
+            const opt = document.createElement('option');
+            opt.value = voice.voiceURI;
+            const vendor = this._isPreferredVendor(voice) ? ' ★' : '';
+            opt.textContent = `${voice.name}${vendor} (${voice.lang})`;
+            this.voiceSelect.appendChild(opt);
+        }
+
+        const targetURI = (this.selectedVoice && this.selectedVoice.voiceURI)
+            || this.selectedVoiceURI
+            || previous;
+        if (targetURI && voices.some(v => v.voiceURI === targetURI)) {
+            this.voiceSelect.value = targetURI;
+        } else {
+            this.voiceSelect.selectedIndex = 0;
+        }
+    }
+
+    _onVoiceSelectChange() {
+        if (!this.voiceSelect) return;
+        const uri = this.voiceSelect.value;
+        const voice = this._englishVoices.find(v => v.voiceURI === uri) || null;
+        this.selectedVoice = voice;
+        this.selectedVoiceURI = voice ? voice.voiceURI : uri || null;
+        this._saveVoicePrefs();
+    }
+
+    _onPresetSelectChange() {
+        if (!this.presetSelect) return;
+        const id = this.presetSelect.value;
+        this.presetId = VOICE_PRESETS[id] ? id : 'default';
+        this._saveVoicePrefs();
     }
 
     toggleSound() {

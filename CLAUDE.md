@@ -47,6 +47,8 @@ To test the reminder: serve the app, open `http://localhost:8080`, hard-refresh 
 
 **Voice announcement flags** (`halfwayAnnounced`, `lastTenAnnounced`, `nextExAnnounced`) are reset via `resetFlags()` on every exercise/rest transition to prevent duplicate speech.
 
+**Voice picker + FX** (`script.js`): English `speechSynthesis` voices load on construct and on `voiceschanged`, with Microsoft/Google names sorted first. Selection + FX `presetId` persist under `localStorage` key `devstretch.voice` (`{ v:1, voiceURI, presetId }`). Presets (`default` / `robotic` / `cartoon` / `deep` / `bright`) only adjust utterance `rate`/`pitch` — no cloud TTS. `speak(text, { force })` applies the resolved voice + preset; Preview (`#voicePreviewBtn`) calls `speak(..., { force: true })` so it works even when `VOX:OFF`. UI: `#voiceSelect`, `#presetSelect` in `.voice-row`.
+
 **Progress bar** is a pure ASCII string built by `buildProgressBar(pct, width=24)` — fill with `█`, empty with `░`.
 
 **Boot sequence** in `index.html` (`#bootSequence`) fades out and reveals `#mainContent` via timed `classList.add('visible')` on each `.boot-line` element. The notification permission status line is updated dynamically by `script.js` on DOMContentLoaded (`granted` → `✓ OK`, `denied` → `✗ denied`, `default` → keeps `⚠ permission req`). This is cosmetic only; the `WorkoutTimer` constructor runs regardless.
