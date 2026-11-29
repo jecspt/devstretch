@@ -221,7 +221,9 @@ class WorkoutTimer {
     start() {
         if (this.isRunning) return;
         this._clearNagTimer();
-        // Reminder runs independently — do not reset it here.
+        // Set timer and reminder are mutually exclusive — drop any running/paused/
+        // partial productivity countdown so it cannot resume after the set ends.
+        this.reminder.reset();
 
         // Snapshot which set this session belongs to and resolve its exercises
         this.activeSetIndex = this.currentSetIndex;
@@ -848,7 +850,9 @@ class WorkoutTimer {
         if (this._isSetSessionActive()) return;
         const mins = parseInt(this.reminderSelect.value);
         this._clearNagTimer(); // always kill any pending nag before starting a fresh cycle
-        if (this.reminder.state === 'paused') {
+        // Only resume an explicit user Pause. Idle/fired (and any leftover after a
+        // set) always start a fresh full interval from the selected minutes.
+        if (this.reminder.state === 'paused' && this.reminder.currentSeconds > 0) {
             this.reminder.resume();
         } else {
             await this.notifications.requestPermission();
@@ -956,6 +960,10 @@ class WorkoutTimer {
         clearInterval(this.timer);
         this.isRunning = false;
         this._suppressCues = false;
+        // Belt-and-suspenders: wipe reminder before completeSet so leftover
+        // seconds cannot flash/resume if announce or UI races the reset.
+        this._clearNagTimer();
+        this.reminder.reset();
         this.speak('Skipping to set complete.');
         this.completeSet();
     }
