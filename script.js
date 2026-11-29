@@ -235,11 +235,11 @@ class WorkoutTimer {
             this.currentTime = this.exercises[0].duration;
             const ex = this.exercises[0];
             const setName = SETS[this.activeSetIndex].name;
-            this.speak(`Starting ${setName}. Exercise 1: ${ex.name}.`);
+            this.speak(`Starting ${setName}. ${this._exerciseAnnounceText(ex, 0)}`);
             this.setStatus(`Running Set ${SETS[this.activeSetIndex].number}: ${ex.name}`);
         } else {
             const ex = this.exercises[this.currentExerciseIndex];
-            this.speak(`Resuming. ${this.currentTime} seconds remaining.`);
+            this.speak(`Resuming. ${this._exerciseAnnounceText(ex, this.currentExerciseIndex)} ${this.currentTime} seconds remaining.`);
             this.setStatus(`Resumed: ${ex.name}`);
         }
 
@@ -323,7 +323,7 @@ class WorkoutTimer {
             this.timer = setInterval(() => this.tick(), 1000);
         }
         const ex = this.exercises[index];
-        this.speak(`Exercise ${this.currentExerciseIndex + 1}: ${ex.name}.`);
+        this.speak(this._exerciseAnnounceText(ex, this.currentExerciseIndex));
         this.setStatus(`Jumped to: ${ex.name}`);
     }
 
@@ -365,7 +365,7 @@ class WorkoutTimer {
                 this.resetFlags();
                 const ex = this.exercises[this.currentExerciseIndex];
                 this.playSound('start');
-                this.speak(`Exercise ${this.currentExerciseIndex + 1}: ${ex.name}.`);
+                this.speak(this._exerciseAnnounceText(ex, this.currentExerciseIndex));
                 this.setStatus(`Running: ${ex.name}`);
             }
         } else {
@@ -572,6 +572,17 @@ class WorkoutTimer {
                 playPromise.catch(() => {}); // ignore AbortError / autoplay blocks
             }
         } catch (e) {}
+    }
+
+    // Spoken intro for an exercise: name + subtitle + full description (natural prose).
+    _exerciseAnnounceText(ex, index) {
+        const parts = [`Exercise ${index + 1}: ${ex.name}`];
+        if (ex.subtitle) parts.push(ex.subtitle);
+        if (ex.description) parts.push(String(ex.description).trim());
+        return parts
+            .map(p => String(p).replace(/\s+/g, ' ').trim().replace(/[.]+$/, ''))
+            .filter(Boolean)
+            .join('. ') + '.';
     }
 
     speak(text, { force = false } = {}) {
